@@ -1,57 +1,40 @@
 <script>
 
     function showToast(message, type = "info") {
+        const toastEl = document.getElementById("appToast");
+        const body = document.getElementById("toastBody");
 
-    const toastEl = document.getElementById("appToast");
-    const body = document.getElementById("toastBody");
+        // HARD GUARD (must be first line of defense)
+        if (!toastEl || !body) {
+            console.warn("Toast not mounted in DOM yet.");
+            return;
+        }
 
-    if (!toastEl || !body) return;
+        const typeMap = {
+            success: "bg-success",
+            error: "bg-danger",
+            warning: "bg-warning",
+            info: "bg-info"
+        };
 
-    // reset ALL color states safely
-    toastEl.classList.remove(
-        "bg-success",
-        "bg-danger",
-        "bg-warning",
-        "bg-info"
-    );
+        // reset classes safely
+        toastEl.classList.remove("bg-success", "bg-danger", "bg-warning", "bg-info");
 
-    // apply type safely
-    let cls = "bg-info";
+        toastEl.classList.add(typeMap[type] || "bg-info");
 
-    switch (type) {
-        case "success":
-        cls = "bg-success";
-        break;
+        body.textContent = String(message ?? "No message");
 
-        case "error":
-        cls = "bg-danger";
-        break;
+        // Bootstrap instance safety
+        let instance = bootstrap.Toast.getInstance(toastEl);
 
-        case "warning":
-        cls = "bg-warning";
-        break;
+        if (!instance) {
+            instance = new bootstrap.Toast(toastEl, {
+                delay: 3000,
+                autohide: true
+            });
+        }
 
-        case "info":
-        default:
-        cls = "bg-info";
-        break;
-    }
-
-    toastEl.classList.add(cls);
-
-    // IMPORTANT: always force text update
-    body.textContent = String(message || "No message");
-
-    // destroy previous instance (fix stacking bug)
-    const existing = bootstrap.Toast.getInstance(toastEl);
-    if (existing) existing.dispose();
-
-    const toast = new bootstrap.Toast(toastEl, {
-        delay: 3000,
-        autohide: true
-    });
-
-    toast.show();
+        instance.show();
     }
 
     const toastSuccess = (msg) => showToast(msg, "success");

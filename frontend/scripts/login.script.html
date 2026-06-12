@@ -66,12 +66,11 @@ function handleLoginSuccess(result) {
   // =====================================================
 
   if (APP.role === "admin" || APP.role === "owner") {
-    go("admin");
     showToast("Welcome Admin Panel", "info");
   } else {
-    go("dashboard");
     showToast("Welcome Dashboard", "success");
   }
+  go("dashboard");
 }
 
 // =====================================================

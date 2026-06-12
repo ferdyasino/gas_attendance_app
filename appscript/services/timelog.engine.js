@@ -1,197 +1,252 @@
-function processTimeLog(workspaceid, payload) {
+/* ==========================================
+   TIME LOG PROCESSOR
+========================================== */
 
-  const db = getOwnerDatabase(workspaceid);
+function processTimeLog(workspaceId, payload) {
+  const db = getOwnerDatabase(workspaceId);
 
-  const { user_id, email, action, shift_id, device_info, location } = payload;
+  const {
+    user_id,
+    email,
+    action,
+    shift_id,
+    device_info,
+    location
+  } = payload;
 
   const now = new Date();
-  const dateKey = formatDateKey(now);
+  const normalizedAction = normalizeTimeLogAction(action);
 
-  const logsSheet = OWNER_WORKSPACE.SHEETS.TIME_LOGS;
+  const validation = validateTimeLogAction(
+    workspaceId,
+    user_id,
+    normalizedAction
+  );
 
-  const lastState = getUserDailyState(db, user_id, dateKey);
-
-  const transition = applyTimeLogTransition(lastState, action, now);
-
-  if (!transition.ok) {
+  if (!validation.ok) {
     return {
       success: false,
-      message: transition.message
+      message: validation.message
     };
   }
-
-  const nextState = transition.state;
 
   const logEntry = buildTimeLogEntry({
     user_id,
     email,
-    action,
+    action: getTimeLogActionValue(normalizedAction),
     shift_id,
     device_info,
     location,
     now
   });
 
-  appendRow(db, logsSheet, Object.values(logEntry));
+  appendRow(
+    db,
+    OWNER_WORKSPACE.SHEETS.TIME_LOGS,
+    Object.values(logEntry)
+  );
 
-  saveUserDailyState(db, user_id, dateKey, nextState);
+  const responseEntry = serializeTimeLogEntry(logEntry);
 
   return {
     success: true,
-    message: "Time log recorded successfully",
-    state: nextState
+    action: responseEntry.action,
+    message: `${normalizedAction} recorded successfully`,
+    data: responseEntry
   };
 }
 
+/* ==========================================
+   VALIDATION
+========================================== */
 
-/* =========================
-   STATE
-========================= */
+function validateTimeLogAction(
+  workspaceId,
+  user_id,
+  action
+) {
+  const logs = getTodayTimeLogs(
+    workspaceId,
+    user_id
+  );
 
-function createEmptyState() {
+  const lastAction =
+    logs.length > 0
+      ? normalizeTimeLogAction(logs[logs.length - 1].action)
+      : null;
+
+  if (lastAction === "TIME_OUT") {
+    return {
+      ok: false,
+      message: "Your shift has already ended."
+    };
+  }
+
+  const ALLOWED = {
+    TIME_IN: [
+      null
+    ],
+
+    BREAK_1_START: [
+      "TIME_IN",
+      "BREAK_1_END",
+      "BREAK_2_END",
+      "BREAK_3_END",
+      "LUNCH_END"
+    ],
+
+    BREAK_1_END: [
+      "BREAK_1_START"
+    ],
+
+    BREAK_2_START: [
+      "TIME_IN",
+      "BREAK_1_END",
+      "BREAK_2_END",
+      "BREAK_3_END",
+      "LUNCH_END"
+    ],
+
+    BREAK_2_END: [
+      "BREAK_2_START"
+    ],
+
+    BREAK_3_START: [
+      "TIME_IN",
+      "BREAK_1_END",
+      "BREAK_2_END",
+      "BREAK_3_END",
+      "LUNCH_END"
+    ],
+
+    BREAK_3_END: [
+      "BREAK_3_START"
+    ],
+
+    LUNCH_START: [
+      "TIME_IN",
+      "BREAK_1_END",
+      "BREAK_2_END",
+      "BREAK_3_END"
+    ],
+
+    LUNCH_END: [
+      "LUNCH_START"
+    ],
+
+    TIME_OUT: [
+      "TIME_IN",
+      "BREAK_1_END",
+      "BREAK_2_END",
+      "BREAK_3_END",
+      "LUNCH_END"
+    ]
+  };
+
+  const allowed = ALLOWED[action] || [];
+
+  if (!allowed.includes(lastAction)) {
+    return {
+      ok: false,
+      message: buildValidationMessage(
+        action,
+        lastAction
+      )
+    };
+  }
+
   return {
-    time_in: null,
-    time_out: null,
-    breaks: [],
-    lunch: {
-      in: null,
-      out: null
-    },
-    status: "NOT_STARTED"
+    ok: true
   };
 }
 
+/* ==========================================
+   FRIENDLY ERRORS
+========================================== */
 
-/* =========================
-   CORE ENGINE
-========================= */
-
-function applyTimeLogTransition(state, action, timestamp) {
-
-  const S = {
-    NOT_STARTED: "NOT_STARTED",
-    WORKING: "WORKING",
-    ON_BREAK: "ON_BREAK",
-    ON_LUNCH: "ON_LUNCH",
-    COMPLETED: "COMPLETED"
-  };
-
-  state = state || createEmptyState();
-
+function buildValidationMessage(
+  action,
+  lastAction
+) {
   switch (action) {
+    case "TIME_IN":
+      return "You have already timed in today.";
 
-    case TIME_LOG_ACTIONS.TIME_IN:
+    case "TIME_OUT":
+      return "Please finish your active break or lunch before timing out.";
 
-      if (state.time_in) {
-        return { ok: false, message: "You have already timed in today." };
-      }
+    case "LUNCH_START":
+      return "You cannot start lunch right now.";
 
-      state.time_in = timestamp;
-      state.status = S.WORKING;
-      break;
+    case "LUNCH_END":
+      return "No active lunch found.";
 
-    case TIME_LOG_ACTIONS.TIME_OUT:
+    case "BREAK_1_END":
+    case "BREAK_2_END":
+    case "BREAK_3_END":
+      return "No active break found.";
 
-      if (!state.time_in) {
-        return { ok: false, message: "Please time in before timing out." };
-      }
-
-      if (state.time_out) {
-        return { ok: false, message: "You have already timed out today." };
-      }
-
-      if (state.status === S.ON_BREAK) {
-        return { ok: false, message: "Please end your break first." };
-      }
-
-      if (state.status === S.ON_LUNCH) {
-        return { ok: false, message: "Please end lunch first." };
-      }
-
-      state.time_out = timestamp;
-      state.status = S.COMPLETED;
-      break;
-
-    case TIME_LOG_ACTIONS.LUNCH_START:
-
-      if (!state.time_in) return { ok: false, message: "Please time in first." };
-      if (state.time_out) return { ok: false, message: "Shift already ended." };
-      if (state.status === S.ON_BREAK) return { ok: false, message: "End break first." };
-      if (state.lunch.in && !state.lunch.out) return { ok: false, message: "Lunch already active." };
-      if (state.lunch.out) return { ok: false, message: "Lunch already completed." };
-
-      state.lunch.in = timestamp;
-      state.status = S.ON_LUNCH;
-      break;
-
-    case TIME_LOG_ACTIONS.LUNCH_END:
-
-      if (!state.lunch.in) {
-        return { ok: false, message: "No active lunch found." };
-      }
-
-      if (state.lunch.out) {
-        return { ok: false, message: "Lunch already ended." };
-      }
-
-      state.lunch.out = timestamp;
-      state.status = S.WORKING;
-      break;
-
-    case TIME_LOG_ACTIONS.BREAK_1_START:
-    case TIME_LOG_ACTIONS.BREAK_2_START:
-    case TIME_LOG_ACTIONS.BREAK_3_START:
-
-      if (!state.time_in) return { ok: false, message: "Please time in first." };
-      if (state.time_out) return { ok: false, message: "Shift already ended." };
-      if (state.status === S.ON_BREAK) return { ok: false, message: "Already on break." };
-      if (state.status === S.ON_LUNCH) return { ok: false, message: "Currently on lunch." };
-
-      state.breaks.push({ in: timestamp, out: null });
-      state.status = S.ON_BREAK;
-      break;
-
-    case TIME_LOG_ACTIONS.BREAK_1_END:
-    case TIME_LOG_ACTIONS.BREAK_2_END:
-    case TIME_LOG_ACTIONS.BREAK_3_END:
-
-      if (state.status !== S.ON_BREAK) {
-        return { ok: false, message: "No active break found." };
-      }
-
-      closeLatestBreak(state, timestamp);
-      state.status = S.WORKING;
-      break;
+    case "BREAK_1_START":
+    case "BREAK_2_START":
+    case "BREAK_3_START":
+      return "You cannot start a break right now.";
 
     default:
-      return { ok: false, message: `Invalid action: ${action}` };
+      return `Cannot perform ${action} right now.`;
   }
-
-  return { ok: true, state };
 }
 
+/* ==========================================
+   LOG READS
+========================================== */
 
-/* =========================
-   BREAK HANDLER
-========================= */
+function getTimeLogsByUser(
+  workspaceId,
+  user_id
+) {
+  const db = getOwnerDatabase(workspaceId);
+  const rows = getAllRows(
+    db,
+    OWNER_WORKSPACE.SHEETS.TIME_LOGS
+  );
 
-function closeLatestBreak(state, timestamp) {
+  if (rows.length <= 1) return [];
 
-  const lastBreak = [...state.breaks]
-    .reverse()
-    .find(b => b.out === null);
+  const headers = rows[0];
 
-  if (!lastBreak) {
-    throw new Error("No active break to close");
-  }
-
-  lastBreak.out = timestamp;
+  return rows
+    .slice(1)
+    .map(row => rowToObject(headers, row))
+    .filter(log => log.user_id === user_id);
 }
 
+function getTodayTimeLogs(
+  workspaceId,
+  user_id
+) {
+  const logs =
+    getTimeLogsByUser(
+      workspaceId,
+      user_id
+    ) || [];
 
-/* =========================
+  const today =
+    formatDateKey(
+      new Date()
+    );
+
+  return logs
+    .filter(log => log.date === today)
+    .sort(
+      (a, b) =>
+        new Date(a.timestamp) -
+        new Date(b.timestamp)
+    );
+}
+
+/* ==========================================
    LOG ENTRY
-========================= */
+========================================== */
 
 function buildTimeLogEntry({
   user_id,
@@ -203,7 +258,7 @@ function buildTimeLogEntry({
   now
 }) {
   return {
-    log_id: `LOG-${Utilities.getUuid().slice(0, 8)}`,
+    log_id: `${ID_PREFIX.LOG}-${Utilities.getUuid().slice(0, 8)}`,
     user_id,
     email,
     action,
@@ -213,50 +268,35 @@ function buildTimeLogEntry({
     device_info: device_info || null,
     location: location || null,
     remarks: null,
-    created_at: new Date()
+    created_at: now
   };
 }
 
+/* ==========================================
+   HELPERS
+========================================== */
 
-/* =========================
-   CACHE STATE
-========================= */
-
-function getUserDailyState(db, user_id, dateKey) {
-  const cache = CacheService.getScriptCache();
-  const key = `STATE_${user_id}_${dateKey}`;
-
-  const cached = cache.get(key);
-
-  if (!cached) return createEmptyState();
-
-  const state = JSON.parse(cached);
-
-  if (state.time_in) state.time_in = new Date(state.time_in);
-  if (state.time_out) state.time_out = new Date(state.time_out);
-
-  if (state.lunch?.in) state.lunch.in = new Date(state.lunch.in);
-  if (state.lunch?.out) state.lunch.out = new Date(state.lunch.out);
-
-  state.breaks.forEach(b => {
-    if (b.in) b.in = new Date(b.in);
-    if (b.out) b.out = new Date(b.out);
-  });
-
-  return state;
+function normalizeTimeLogAction(action) {
+  return String(action || "")
+    .trim()
+    .toUpperCase();
 }
 
-function saveUserDailyState(db, user_id, dateKey, state) {
-  const cache = CacheService.getScriptCache();
-  const key = `STATE_${user_id}_${dateKey}`;
-
-  cache.put(key, JSON.stringify(state), 21600);
+function getTimeLogActionValue(action) {
+  return TIME_LOG_ACTIONS[action] || String(action || "").toLowerCase();
 }
 
-
-/* =========================
-   DATE UTIL
-========================= */
+function serializeTimeLogEntry(logEntry) {
+  return {
+    ...logEntry,
+    timestamp: logEntry.timestamp
+      ? logEntry.timestamp.toISOString()
+      : null,
+    created_at: logEntry.created_at
+      ? logEntry.created_at.toISOString()
+      : null
+  };
+}
 
 function formatDateKey(date) {
   return Utilities.formatDate(

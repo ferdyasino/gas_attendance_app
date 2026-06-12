@@ -83,10 +83,13 @@ function logTime(action) {
     location: "home"
   };
 
+  console.log("payload", payload);
+
   showLoader();
 
   google.script.run
     .withSuccessHandler((res) => {
+      console.log("res", res)
 
       hideLoader();
 
@@ -100,7 +103,7 @@ function logTime(action) {
         return;
       }
 
-      toastSuccess(res.message || "Success");
+      toastSuccess(res.state || "Success");
 
       refreshTimeLogState(res.state);
     })
@@ -113,6 +116,21 @@ function logTime(action) {
       toastError(msg);
     })
     .processTimeLog(workspaceId, payload);
+}
+
+function loadLogs(workspaceId, user_id){
+
+    console.log("data", {workspaceId, user_id});
+
+    google.script.run
+    .withSuccessHandler((res) => {
+      // if (res?.success) {
+        console.log("state",res.state);
+        // renderTimeLogs(res.state);
+        // renderTimeSummary(res.state);
+      // }
+    })
+    .getTimeLogsByUser(workspaceId, user_id);
 }
 
 
@@ -157,6 +175,65 @@ function renderTimeLogs(state) {
 
   container1.innerHTML = html;
   container2.innerHTML = html;
+}
+
+function renderTimeSummary(state) {
+
+  const summary = document.getElementById("dashboardSummaryList");
+  const statusLabel = document.getElementById("logStatusLabel");
+
+  if (!summary) return;
+
+  state = state || {};
+
+  if (statusLabel) {
+    statusLabel.textContent = state.status || "NOT_STARTED";
+  }
+
+  const items = [];
+
+  if (state.time_in) {
+    items.push(["Time In", formatTime(state.time_in)]);
+  }
+
+  if (state.lunch?.in) {
+    items.push(["Lunch Start", formatTime(state.lunch.in)]);
+  }
+
+  if (state.lunch?.out) {
+    items.push(["Lunch End", formatTime(state.lunch.out)]);
+  }
+
+  (state.breaks || []).forEach((b, i) => {
+    items.push([`Break ${i + 1} Start`, formatTime(b.in)]);
+    if (b.out) {
+      items.push([`Break ${i + 1} End`, formatTime(b.out)]);
+    }
+  });
+
+  if (state.time_out) {
+    items.push(["Time Out", formatTime(state.time_out)]);
+  }
+
+  if (items.length === 0) {
+    summary.innerHTML = `<div class="text-muted-custom">No activity yet</div>`;
+    return;
+  }
+
+  summary.innerHTML = items.map(([label, time]) => `
+    <div class="d-flex justify-content-between py-2 border-bottom">
+      <span>${label}</span>
+      <span class="text-muted-custom">${time}</span>
+    </div>
+  `).join("");
+}
+
+function clearAllCache(){
+  google.script.run
+  .withSuccessHandler(res =>{
+    console.log(res);
+  })
+  .clearAllCache();
 }
 
 </script>
