@@ -1,18 +1,8 @@
 function processTimeLog(workspaceid, payload) {
+
   const db = getOwnerDatabase(workspaceid);
 
-  let {
-    user_id,
-    email,
-    action,
-    shift_id,
-    device_info,
-    location
-  } = payload;
-
-  if (!action) {
-    throw new Error("Missing time log action");
-  }
+  const { user_id, email, action, shift_id, device_info, location } = payload;
 
   const now = new Date();
   const dateKey = formatDateKey(now);
@@ -21,7 +11,16 @@ function processTimeLog(workspaceid, payload) {
 
   const lastState = getUserDailyState(db, user_id, dateKey);
 
-  const nextState = applyTimeLogTransition(lastState, action, now);
+  const transition = applyTimeLogTransition(lastState, action, now);
+
+  if (!transition.ok) {
+    return {
+      success: false,
+      message: transition.message
+    };
+  }
+
+  const nextState = transition.state;
 
   const logEntry = buildTimeLogEntry({
     user_id,
@@ -39,6 +38,7 @@ function processTimeLog(workspaceid, payload) {
 
   return {
     success: true,
+    message: "Time log recorded successfully",
     state: nextState
   };
 }
@@ -68,7 +68,7 @@ function createEmptyState() {
 
 function applyTimeLogTransition(state, action, timestamp) {
 
-  const TIME_LOG_STATUS = {
+  const S = {
     NOT_STARTED: "NOT_STARTED",
     WORKING: "WORKING",
     ON_BREAK: "ON_BREAK",
@@ -83,95 +83,91 @@ function applyTimeLogTransition(state, action, timestamp) {
     case TIME_LOG_ACTIONS.TIME_IN:
 
       if (state.time_in) {
-        throw new Error("You have already timed in today.");
+        return { ok: false, message: "You have already timed in today." };
       }
 
       state.time_in = timestamp;
-      state.status = TIME_LOG_STATUS.WORKING;
+      state.status = S.WORKING;
       break;
 
     case TIME_LOG_ACTIONS.TIME_OUT:
 
       if (!state.time_in) {
-        throw new Error("Please time in before timing out.");
+        return { ok: false, message: "Please time in before timing out." };
       }
 
       if (state.time_out) {
-        throw new Error("You have already timed out today.");
+        return { ok: false, message: "You have already timed out today." };
       }
 
-      if (state.status === TIME_LOG_STATUS.ON_BREAK) {
-        throw new Error("Please end your break before timing out.");
+      if (state.status === S.ON_BREAK) {
+        return { ok: false, message: "Please end your break first." };
       }
 
-      if (state.status === TIME_LOG_STATUS.ON_LUNCH) {
-        throw new Error("Please end your lunch before timing out.");
+      if (state.status === S.ON_LUNCH) {
+        return { ok: false, message: "Please end lunch first." };
       }
 
       state.time_out = timestamp;
-      state.status = TIME_LOG_STATUS.COMPLETED;
+      state.status = S.COMPLETED;
       break;
 
     case TIME_LOG_ACTIONS.LUNCH_START:
 
-      if (!state.time_in) throw new Error("Please time in first.");
-      if (state.time_out) throw new Error("Shift already ended.");
-      if (state.status === TIME_LOG_STATUS.ON_BREAK) throw new Error("End break first.");
-      if (state.lunch.in && !state.lunch.out) throw new Error("Lunch already active.");
-      if (state.lunch.out) throw new Error("Lunch already completed.");
+      if (!state.time_in) return { ok: false, message: "Please time in first." };
+      if (state.time_out) return { ok: false, message: "Shift already ended." };
+      if (state.status === S.ON_BREAK) return { ok: false, message: "End break first." };
+      if (state.lunch.in && !state.lunch.out) return { ok: false, message: "Lunch already active." };
+      if (state.lunch.out) return { ok: false, message: "Lunch already completed." };
 
       state.lunch.in = timestamp;
-      state.status = TIME_LOG_STATUS.ON_LUNCH;
+      state.status = S.ON_LUNCH;
       break;
 
     case TIME_LOG_ACTIONS.LUNCH_END:
 
       if (!state.lunch.in) {
-        throw new Error("No active lunch found.");
+        return { ok: false, message: "No active lunch found." };
       }
 
       if (state.lunch.out) {
-        throw new Error("Lunch already ended.");
+        return { ok: false, message: "Lunch already ended." };
       }
 
       state.lunch.out = timestamp;
-      state.status = TIME_LOG_STATUS.WORKING;
+      state.status = S.WORKING;
       break;
 
     case TIME_LOG_ACTIONS.BREAK_1_START:
     case TIME_LOG_ACTIONS.BREAK_2_START:
     case TIME_LOG_ACTIONS.BREAK_3_START:
 
-      if (!state.time_in) throw new Error("Please time in first.");
-      if (state.time_out) throw new Error("Shift already ended.");
-      if (state.status === TIME_LOG_STATUS.ON_BREAK) throw new Error("Already on break.");
-      if (state.status === TIME_LOG_STATUS.ON_LUNCH) throw new Error("Currently on lunch.");
+      if (!state.time_in) return { ok: false, message: "Please time in first." };
+      if (state.time_out) return { ok: false, message: "Shift already ended." };
+      if (state.status === S.ON_BREAK) return { ok: false, message: "Already on break." };
+      if (state.status === S.ON_LUNCH) return { ok: false, message: "Currently on lunch." };
 
-      state.breaks.push({
-        in: timestamp,
-        out: null
-      });
-
-      state.status = TIME_LOG_STATUS.ON_BREAK;
+      state.breaks.push({ in: timestamp, out: null });
+      state.status = S.ON_BREAK;
       break;
 
     case TIME_LOG_ACTIONS.BREAK_1_END:
     case TIME_LOG_ACTIONS.BREAK_2_END:
     case TIME_LOG_ACTIONS.BREAK_3_END:
 
-      if (state.status !== TIME_LOG_STATUS.ON_BREAK) {
-        throw new Error("No active break found.");
+      if (state.status !== S.ON_BREAK) {
+        return { ok: false, message: "No active break found." };
       }
 
       closeLatestBreak(state, timestamp);
-      state.status = TIME_LOG_STATUS.WORKING;
+      state.status = S.WORKING;
       break;
 
     default:
-      throw new Error(`Invalid time log action: ${action}`);
+      return { ok: false, message: `Invalid action: ${action}` };
   }
 
-  return state;
+  return { ok: true, state };
 }
 
 

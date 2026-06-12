@@ -8,11 +8,12 @@
 
 const APP = {
   user: null,
-  role: "guest"
+  role: "guest",
+  currentPage: "login"
 };
 
 // =====================================================
-// ROUTER MAP
+// ROUTES
 // =====================================================
 
 const ROUTES = {
@@ -22,6 +23,10 @@ const ROUTES = {
   login: "page-login",
   error: "page-error"
 };
+
+// =====================================================
+// TIME LOG ACTIONS
+// =====================================================
 
 const TIME_LOG_ACTIONS = {
   TIME_IN: "time_in",
@@ -40,6 +45,10 @@ const TIME_LOG_ACTIONS = {
   LUNCH_END: "lunch_end"
 };
 
+// =====================================================
+// PAGE TITLES
+// =====================================================
+
 const PAGE_TITLES = {
   admin: "Admin Dashboard",
   dashboard: "Employee Dashboard",
@@ -47,17 +56,8 @@ const PAGE_TITLES = {
   login: "Login"
 };
 
-function formatTime(date) {
-  const d = new Date(date);
-  return d.toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit"
-  });
-}
-
 // =====================================================
-// MAIN ROUTER
+// ROUTER
 // =====================================================
 
 function go(page) {
@@ -72,14 +72,15 @@ function go(page) {
 
   if (!el) {
     console.error("Invalid page:", page);
-    showError?.();
+    showToast?.("Page not found", "error");
     return;
   }
 
   el.classList.remove("d-none");
 
-  applyRoleUI();
   applyUIState(page);
+  applyRoleUI();
+  updateDashboardTitle(page);
 
   console.log("ROUTE →", page);
 }
@@ -94,7 +95,7 @@ function hideAllPages() {
 }
 
 // =====================================================
-// UI STATE CONTROLLER
+// UI STATE
 // =====================================================
 
 function applyUIState(page) {
@@ -114,47 +115,43 @@ function applyUIState(page) {
   switchBtn?.classList.add("d-none");
 
   if (page === "admin") {
-
     clock?.classList.remove("d-none");
-
-    if (APP.role === "admin" || APP.role === "owner") {
-      switchBtn?.classList.remove("d-none");
-    }
   }
 
   if (page === "dashboard") {
-
-    if (APP.role === "admin" || APP.role === "owner") {
-      switchBtn?.classList.remove("d-none");
-    }
-
-    renderTimeLogger();
+    renderTimeLogger?.();
   }
-
-  updateDashboardTitle(page);
 }
+
+// =====================================================
+// ROLE UI
+// =====================================================
 
 function applyRoleUI() {
 
   const switchBtn = document.getElementById("roleSwitchBtn");
+  if (!switchBtn) return;
 
   const isAdmin = APP.role === "admin" || APP.role === "owner";
 
-  if (!switchBtn) return;
-
-  if (isAdmin) {
-    switchBtn.classList.remove("d-none");
-  } else {
-    switchBtn.classList.add("d-none");
-  }
+  switchBtn.classList.toggle("d-none", !isAdmin);
 }
 
+// =====================================================
+// TITLE
+// =====================================================
+
 function updateDashboardTitle(page) {
+
   const el = document.getElementById("dashboardTitle");
   if (!el) return;
 
   el.textContent = PAGE_TITLES[page] || "Dashboard";
 }
+
+// =====================================================
+// LOADER
+// =====================================================
 
 function showLoader() {
   document.getElementById("loader")?.classList.remove("d-none");
@@ -164,7 +161,6 @@ function hideLoader() {
   document.getElementById("loader")?.classList.add("d-none");
 }
 
-
 // =====================================================
 // DASHBOARD TOGGLE
 // =====================================================
@@ -172,59 +168,27 @@ function hideLoader() {
 function toggleDashboard() {
 
   const isAdmin = APP.role === "admin" || APP.role === "owner";
-  if (!isAdmin) return;
 
-  const isCurrentlyAdmin = (APP.currentPage === "admin");
+  if (!isAdmin) {
+    showToast("Access denied", "error");
+    return;
+  }
 
-  if (isCurrentlyAdmin) {
-    APP.currentPage = "dashboard";
+  if (APP.currentPage === "admin") {
+    showToast("Switching to dashboard", "info");
     go("dashboard");
   } else {
-    APP.currentPage = "admin";
+    showToast("Switching to admin panel", "info");
     go("admin");
   }
 }
 
-function restoreSession() {
-
-  const email = localStorage.getItem("email");
-
-  if (!email) {
-    go("login");
-    return;
-  }
-
-  APP.user = {
-    email,
-    name: localStorage.getItem("name") || ""
-  };
-
-  APP.role = localStorage.getItem("role") || "guest";
-
-  applyRoleUI();
-
-  go("dashboard");
-}
-
 // =====================================================
-// INIT APP
+// INIT
 // =====================================================
 
 window.addEventListener("DOMContentLoaded", () => {
-  go("login");
   restoreSession();
 });
 
-
-function logout() {
-
-  if (!confirm("Are you sure you want to logout?")) {
-    return;
-  }
-
-  localStorage.clear();
-
-  go("login");
-
-}
 </script>

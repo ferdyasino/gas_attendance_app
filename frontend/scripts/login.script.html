@@ -1,91 +1,138 @@
 <script>
-    document.getElementById('loginForm')?.addEventListener('submit', (e) => {
-    e.preventDefault();
 
-    const email = document.getElementById('email')?.value;
-    if (!email) return;
+document.getElementById('loginForm')?.addEventListener('submit', (e) => {
+  e.preventDefault();
 
-        showLoader();
+  const email = document.getElementById('email')?.value;
+  if (!email) {
+    showToast?.("Email is required", "warning");
+    return;
+  }
 
-        google.script.run
-        .withSuccessHandler(handleLoginSuccess)
-        .withFailureHandler(handleLoginError)
-        .resolveLogin(email);
-    });
+  showLoader?.();
+  showToast?.("Logging in...", "info");
 
-    // =====================================================
-    // LOGIN HANDLER
-    // =====================================================
+  google.script.run
+    .withSuccessHandler(handleLoginSuccess)
+    .withFailureHandler(handleLoginError)
+    .resolveLogin(email);
+});
 
-    function handleLoginSuccess(result) {
+// =====================================================
+// LOGIN SUCCESS
+// =====================================================
 
-    hideLoader();
+function handleLoginSuccess(result) {
 
-    if (!result) return;
-    
-    console.log("result",result);
+  hideLoader?.();
 
-    APP.user = {
-        email: result.email,
-        name: result.name || "",
-    };
+  if (!result) {
+    showToast?.("Invalid login response", "error");
+    return;
+  }
 
-    APP.role = (result.role || "guest").toLowerCase();
+  console.log("LOGIN RESULT:", result);
 
-    // store session safely
+  APP.user = {
+    email: result.email,
+    name: result.name || ""
+  };
 
-    if(result.owner_id == undefined || !result.owner_id){
-        localStorage.setItem("user_id", result.user_id);
-    }else{
-        localStorage.setItem("user_id", result.owner_id);
-    }
+  APP.role = (result.role || "guest").toLowerCase();
 
-    if(result.workspaceId == undefined || !result.workspaceId){
-        localStorage.setItem("workspaceId", result.owner_spreadsheet_id);
-    }else{
-        localStorage.setItem("workspaceId", result.workspaceId);
-    }
-    localStorage.setItem("name", result.name);
-    localStorage.setItem("email", result.email);
-    localStorage.setItem("role", APP.role);
-    
-    applyRoleUI();
-    
+  // =====================================================
+  // SESSION STORAGE (FIXED + CLEANED)
+  // =====================================================
+
+  const userId = result.user_id || result.owner_id || "";
+  const workspaceId = result.workspaceId || result.owner_spreadsheet_id || "";
+
+  localStorage.setItem("user_id", userId);
+  localStorage.setItem("workspaceId", workspaceId);
+  localStorage.setItem("name", result.name || "");
+  localStorage.setItem("email", result.email);
+  localStorage.setItem("role", APP.role);
+
+  // =====================================================
+  // UX FEEDBACK
+  // =====================================================
+
+  showToast("Login successful", "success");
+
+  applyRoleUI?.();
+
+  // =====================================================
+  // ROUTE
+  // =====================================================
+
+  if (APP.role === "admin" || APP.role === "owner") {
+    go("admin");
+    showToast("Welcome Admin Panel", "info");
+  } else {
     go("dashboard");
-    }
+    showToast("Welcome Dashboard", "success");
+  }
+}
 
-    // =====================================================
-    // LOGIN ERROR HANDLER
-    // =====================================================
+// =====================================================
+// LOGOUT
+// =====================================================
 
-    function handleLoginError(err) {
+function logout() {
 
-    hideLoader();
+  if (!confirm("Are you sure you want to logout?")) return;
 
-    console.error("LOGIN ERROR:", err);
+  localStorage.clear();
 
-    go("login"); // optional fallback
-    }
+  APP.user = null;
+  APP.role = "guest";
+  APP.currentPage = "login";
 
-    function restoreSession() {
+  showToast("Logged out successfully", "info");
 
-    const email = localStorage.getItem("email");
+  go("login");
+}
 
-    if (!email) {
-        go("login");
-        return;
-    }
+// =====================================================
+// LOGIN ERROR
+// =====================================================
 
-    APP.user = {
-        email,
-        name: localStorage.getItem("name") || ""
-    };
+function handleLoginError(err) {
 
-    APP.role = localStorage.getItem("role") || "guest";
+  hideLoader?.();
 
-    applyRoleUI();
+  console.error("LOGIN ERROR:", err);
 
-    go("dashboard");
-    }
+  showToast("Login failed. Please try again.", "error");
+
+  go("login");
+}
+
+// =====================================================
+// SESSION RESTORE
+// =====================================================
+
+function restoreSession() {
+
+  const email = localStorage.getItem("email");
+
+  if (!email) {
+    showToast("Please login to continue", "info");
+    go("login");
+    return;
+  }
+
+  APP.user = {
+    email,
+    name: localStorage.getItem("name") || ""
+  };
+
+  APP.role = (localStorage.getItem("role") || "guest").toLowerCase();
+
+  showToast("Welcome back", "success");
+
+  applyRoleUI?.();
+  go("dashboard");
+}
 
 </script>
