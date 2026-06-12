@@ -1,0 +1,202 @@
+<script>
+
+  function renderTimeLogger() {
+  const container = document.getElementById("dashboardTimelogsList");
+  
+  if (!container) return;
+  
+    container.innerHTML = `
+    <div id="timeLogger" class="glass-card mb-4">
+
+      <div class="row g-3">
+
+        <div class="col-6">
+          <button class="btn btn-success btn-lg w-100"
+                  onclick="logTime(TIME_LOG_ACTIONS.TIME_IN)">
+            Time In
+          </button>
+        </div>
+
+        <div class="col-6">
+          <button class="btn btn-danger btn-lg w-100"
+                  onclick="logTime(TIME_LOG_ACTIONS.TIME_OUT)">
+            Time Out
+          </button>
+        </div>
+
+        <div class="col-6">
+          <button class="btn btn-warning btn-lg w-100"
+                  onclick="logTime(TIME_LOG_ACTIONS.BREAK_1_START)">
+            B1 Start
+          </button>
+        </div>
+
+        <div class="col-6">
+          <button class="btn btn-primary btn-lg w-100"
+                  onclick="logTime(TIME_LOG_ACTIONS.BREAK_1_END)">
+            B1 End
+          </button>
+        </div>
+
+        <div class="col-6">
+          <button class="btn btn-warning btn-lg w-100"
+                  onclick="logTime(TIME_LOG_ACTIONS.BREAK_2_START)">
+            B2 Start
+          </button>
+        </div>
+
+        <div class="col-6">
+          <button class="btn btn-primary btn-lg w-100"
+                  onclick="logTime(TIME_LOG_ACTIONS.BREAK_2_END)">
+            B2 End
+          </button>
+        </div>
+
+        <div class="col-6">
+          <button class="btn btn-warning btn-lg w-100"
+                  onclick="logTime(TIME_LOG_ACTIONS.BREAK_3_START)">
+            B3 Start
+          </button>
+        </div>
+
+        <div class="col-6">
+          <button class="btn btn-primary btn-lg w-100"
+                  onclick="logTime(TIME_LOG_ACTIONS.BREAK_3_END)">
+            B3 End
+          </button>
+        </div>
+
+        <div class="col-6">
+          <button class="btn btn-dark btn-lg w-100"
+                  onclick="logTime(TIME_LOG_ACTIONS.LUNCH_START)">
+            Lunch Start
+          </button>
+        </div>
+
+        <div class="col-6">
+          <button class="btn btn-info btn-lg w-100"
+                  onclick="logTime(TIME_LOG_ACTIONS.LUNCH_END)">
+            Lunch End
+          </button>
+        </div>
+
+      </div>
+    </div>
+  `;
+  }
+
+function logTime(action) {
+
+  console.log(action);
+  
+  const email = localStorage.getItem("email");
+  const workspaceId = localStorage.getItem("workspaceId");
+  console.log(workspaceId);
+
+  console.log(workspaceId);
+  if (!email || !workspaceId) {
+    console.error("Missing session data");
+    return;
+  }
+
+const payload = {
+  user_id: localStorage.getItem("user_id"),
+  email,
+  action,
+  shift_id: "SHIFT-4",
+  device_info: navigator.userAgent,
+  location: "home"
+};
+
+if (!payload.user_id || !payload.email) {
+  console.error("Invalid session");
+  return;
+}
+  console.log("payload",payload);
+
+  showLoader();
+
+  google.script.run
+    .withSuccessHandler((res) => {
+
+      console.log(res);
+
+      hideLoader();
+
+      if (!res || !res.success) return;
+
+      refreshTimeLogState(res.state);
+
+    })
+    .withFailureHandler((err) => {
+
+      hideLoader();
+      console.error("TIME LOG ERROR:", err);
+
+    })
+    .processTimeLog(workspaceId,payload);
+}
+
+
+function renderTimeLogs(state) {
+
+  const container1 = document.getElementById("leftTimelogsList");
+  const container2 = document.getElementById("dashboardTimelogsList");
+  const statusLabel = document.getElementById("logStatusLabel");
+
+  if (!container1 || !container2) return;
+
+  state = state || {};
+  state.breaks = state.breaks || [];
+  state.lunch = state.lunch || {};
+
+  if (statusLabel) {
+    statusLabel.textContent = state.status || "";
+  }
+
+  const logs = [];
+
+  if (state.time_in) {
+    logs.push({ label: "Time In", time: state.time_in });
+  }
+
+  state.breaks.forEach((b, i) => {
+    logs.push({ label: `Break ${i + 1} Start`, time: b.in });
+
+    if (b.out) {
+      logs.push({ label: `Break ${i + 1} End`, time: b.out });
+    }
+  });
+
+  if (state.lunch.in) {
+    logs.push({ label: "Lunch Start", time: state.lunch.in });
+  }
+
+  if (state.lunch.out) {
+    logs.push({ label: "Lunch End", time: state.lunch.out });
+  }
+
+  if (state.time_out) {
+    logs.push({ label: "Time Out", time: state.time_out });
+  }
+
+  if (logs.length === 0) {
+    container1.innerHTML = `<div class="text-muted-custom">No logs yet</div>`;
+    container2.innerHTML = `<div class="text-muted-custom">No logs yet</div>`;
+    return;
+  }
+
+  const html = logs.map(l => `
+    <div class="d-flex justify-content-between border-bottom py-2">
+      <div>${l.label}</div>
+      <div class="text-muted-custom">
+        ${formatTime(l.time)}
+      </div>
+    </div>
+  `).join("");
+
+  container1.innerHTML = html;
+  container2.innerHTML = html;
+}
+
+</script>

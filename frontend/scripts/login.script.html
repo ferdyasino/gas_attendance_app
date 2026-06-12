@@ -1,0 +1,91 @@
+<script>
+    document.getElementById('loginForm')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+
+    const email = document.getElementById('email')?.value;
+    if (!email) return;
+
+        showLoader();
+
+        google.script.run
+        .withSuccessHandler(handleLoginSuccess)
+        .withFailureHandler(handleLoginError)
+        .resolveLogin(email);
+    });
+
+    // =====================================================
+    // LOGIN HANDLER
+    // =====================================================
+
+    function handleLoginSuccess(result) {
+
+    hideLoader();
+
+    if (!result) return;
+    
+    console.log("result",result);
+
+    APP.user = {
+        email: result.email,
+        name: result.name || "",
+    };
+
+    APP.role = (result.role || "guest").toLowerCase();
+
+    // store session safely
+
+    if(result.owner_id == undefined || !result.owner_id){
+        localStorage.setItem("user_id", result.user_id);
+    }else{
+        localStorage.setItem("user_id", result.owner_id);
+    }
+
+    if(result.workspaceId == undefined || !result.workspaceId){
+        localStorage.setItem("workspaceId", result.owner_spreadsheet_id);
+    }else{
+        localStorage.setItem("workspaceId", result.workspaceId);
+    }
+    localStorage.setItem("name", result.name);
+    localStorage.setItem("email", result.email);
+    localStorage.setItem("role", APP.role);
+    
+    applyRoleUI();
+    
+    go("dashboard");
+    }
+
+    // =====================================================
+    // LOGIN ERROR HANDLER
+    // =====================================================
+
+    function handleLoginError(err) {
+
+    hideLoader();
+
+    console.error("LOGIN ERROR:", err);
+
+    go("login"); // optional fallback
+    }
+
+    function restoreSession() {
+
+    const email = localStorage.getItem("email");
+
+    if (!email) {
+        go("login");
+        return;
+    }
+
+    APP.user = {
+        email,
+        name: localStorage.getItem("name") || ""
+    };
+
+    APP.role = localStorage.getItem("role") || "guest";
+
+    applyRoleUI();
+
+    go("dashboard");
+    }
+
+</script>
